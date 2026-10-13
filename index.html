@@ -128,6 +128,7 @@
   <button onclick="showPage('page-burraco')">🃏 Burraco</button>
   <button onclick="showPage('page-tresette')">♠ TreSette</button>
   <button onclick="showPage('page-hearts')">♥ Hearts</button>
+  <button onclick="showPage('page-scopone')">♣ Scopone</button>
   <button onclick="showPage('page-stats')">📊 Statistiche</button>
 </nav>
 
@@ -154,6 +155,11 @@
       <div class="card-title">♥ Hearts <div class="badge">A 101</div></div>
       <p style="color:var(--text-dim);font-size:.88rem;">Il più basso vince quando qualcuno sfora 101.</p>
       <div class="mt-12"><button class="btn btn-sm" style="background:var(--accent3);color:#000" onclick="event.stopPropagation();showPage('page-hearts')">Gioca →</button></div>
+    </div>
+    <div class="card" style="cursor:pointer" onclick="showPage('page-scopone')">
+      <div class="card-title">♣ Scopone Scientifico <div class="badge">Coppie 11/16/21</div></div>
+      <p style="color:var(--text-dim);font-size:.88rem;">4 giocatori, 2 coppie. Vince la prima coppia che raggiunge 11, 16 o 21 punti.</p>
+      <div class="mt-12"><button class="btn btn-sm" style="background:#ff9f43;color:#000" onclick="event.stopPropagation();showPage('page-scopone')">Gioca →</button></div>
     </div>
   </div>
   <div class="section-title">Ultime partite 📋</div>
@@ -317,6 +323,51 @@
   </div>
 </div>
 
+<!-- SCOPONE SCIENTIFICO -->
+<div id="page-scopone" class="page">
+  <div class="section-title">♣ Scopone Scientifico</div>
+  <div class="alert" id="scopone-alert"></div>
+  <div class="card" id="scopone-game-over" style="display:none;">
+    <div class="game-over-banner"><h2>🏁 Fine Partita!</h2><div id="scopone-final-results" style="margin-top:12px;"></div></div>
+    <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:14px;">
+      <button class="btn btn-ghost" onclick="resetScopone()">🔄 Nuova partita</button>
+    </div>
+  </div>
+  <div class="card" id="scopone-setup-card">
+    <div class="card-title">Configura partita</div>
+    <div class="form-row"><div class="form-group">
+      <label>Punteggio vittoria</label>
+      <select id="scopone-target"><option value="11">11 punti</option><option value="16">16 punti</option><option value="21">21 punti</option></select>
+    </div></div>
+    <label style="margin-bottom:10px;">Coppia A</label>
+    <div class="form-row">
+      <div class="form-group"><label>Giocatore A1</label><select id="sc-a1"></select></div>
+      <div class="form-group"><label>Giocatore A2</label><select id="sc-a2"></select></div>
+    </div>
+    <label style="margin-bottom:10px;">Coppia B</label>
+    <div class="form-row">
+      <div class="form-group"><label>Giocatore B1</label><select id="sc-b1"></select></div>
+      <div class="form-group"><label>Giocatore B2</label><select id="sc-b2"></select></div>
+    </div>
+    <button class="btn btn-primary mt-12" style="background:#ff9f43;color:#000;" onclick="startScopone()">▶ Inizia partita</button>
+  </div>
+  <div id="scopone-game" style="display:none;">
+    <div class="card">
+      <div class="card-title">Mano <span id="scopone-round-num" style="color:#ff9f43;font-family:'DM Mono',monospace;"></span> <span id="scopone-target-badge" class="badge"></span></div>
+      <p style="font-size:.82rem;color:var(--text-dim);margin-bottom:14px;">Punti fatti da ciascuna coppia in questa mano.</p>
+      <div class="form-row" id="scopone-inputs"></div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px;">
+        <button class="btn btn-sm" style="background:#ff9f43;color:#000" onclick="addScoponeRound()">+ Aggiungi mano</button>
+        <button class="btn btn-ghost btn-sm" onclick="openEditModal('scopone')">✏️ Modifica ultima</button>
+        <button class="btn btn-danger btn-sm" onclick="if(confirm('Terminare?'))endScopone()">🏁 Termina</button>
+        <button class="btn btn-ghost btn-sm" style="color:var(--text-dim)" onclick="if(confirm('Abbandonare senza salvare?'))resetScopone()">✕ Abbandona</button>
+      </div>
+    </div>
+    <div class="card"><div class="card-title">Punteggi <button class="btn btn-ghost btn-sm" onclick="speakScores('scopone')" title="Leggi punteggi">🔊</button></div><div style="overflow-x:auto;"><table class="score-table" id="scopone-scoreboard"></table></div></div>
+    <div class="card"><div class="card-title">Cronologia mani</div><div id="scopone-history" class="history-list"></div></div>
+  </div>
+</div>
+
 <!-- STATS -->
 <div id="page-stats" class="page">
   <div class="section-title">📊 Statistiche</div>
@@ -326,6 +377,7 @@
     <button class="btn btn-ghost btn-sm" id="filter-burraco" onclick="filterStats('burraco')">Burraco</button>
     <button class="btn btn-ghost btn-sm" id="filter-tresette" onclick="filterStats('tresette')">TreSette</button>
     <button class="btn btn-ghost btn-sm" id="filter-hearts" onclick="filterStats('hearts')">Hearts</button>
+    <button class="btn btn-ghost btn-sm" id="filter-scopone" onclick="filterStats('scopone')">Scopone</button>
   </div>
   <div id="stats-grid" class="stats-grid"></div>
   <div class="section-title mt-20">Storico partite</div>
@@ -436,11 +488,10 @@ function saveData(){saveLocal(DB);saveActiveGame();clearTimeout(syncTimer);syncT
 async function pushToCloud(){if(isSyncing)return;isSyncing=true;setStatus('syncing');try{await writeGist(DB);setStatus('ok');}catch(e){console.warn(e);setStatus('error');}isSyncing=false;}
 async function pullFromCloud(){
   if(!getToken()){setStatus('offline');return;}
-  if(isSyncing||syncTimer){return;}  // non sovrascrivere se c'è un push in sospeso
   setStatus('loading');
   try{
     const remote=await readGist();
-    if(remote&&remote.games!==undefined){DB=remote;saveLocal(DB);setStatus('ok');renderRecentGames();renderVinciPlayerSelect();renderHeartsPlayerSelect();updateBurracoSetup();populateTresetteSelects();if(document.getElementById('page-stats').classList.contains('active'))renderStats(currentFilter);}
+    if(remote&&remote.games!==undefined){DB=remote;saveLocal(DB);setStatus('ok');renderRecentGames();renderVinciPlayerSelect();renderHeartsPlayerSelect();updateBurracoSetup();populateTresetteSelects();populateScoponeSelects();if(document.getElementById('page-stats').classList.contains('active'))renderStats(currentFilter);}
   }catch(e){console.warn(e);setStatus('error');}
 }
 async function forceSync(){await pullFromCloud();}
@@ -463,7 +514,7 @@ function showPage(id){
   document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
   document.querySelectorAll('nav button').forEach(b=>b.classList.remove('active'));
   document.getElementById(id).classList.add('active');
-  const map={home:0,'page-vinci':1,'page-burraco':2,'page-tresette':3,'page-hearts':4,'page-stats':5};
+  const map={home:0,'page-vinci':1,'page-burraco':2,'page-tresette':3,'page-hearts':4,'page-scopone':5,'page-stats':6};
   if(map[id]!==undefined)document.querySelectorAll('nav button')[map[id]].classList.add('active');
   if(id==='page-stats'){currentFilter='all';filterStats('all');}
   if(id==='home')renderRecentGames();
@@ -479,7 +530,7 @@ function renderPlayersModal(){document.getElementById('players-list-modal').inne
 function renamePlayer(i){const v=document.getElementById(`pe-${i}`).value.trim();if(!v)return;const old=DB.players[i];DB.players[i]=v;DB.games.forEach(g=>{g.participants=g.participants.map(p=>p===old?v:p);if(g.result)g.result.forEach(r=>{if(r.player===old)r.player=v;});});saveData();renderPlayersModal();}
 function removePlayer(i){if(!confirm(`Rimuovere ${DB.players[i]}?`))return;DB.players.splice(i,1);saveData();renderPlayersModal();}
 function addPlayer(){const v=document.getElementById('new-player-input').value.trim();if(!v||DB.players.includes(v)){alert('Nome non valido o già presente.');return;}DB.players.push(v);saveData();document.getElementById('new-player-input').value='';renderPlayersModal();}
-function refreshAllSelects(){renderVinciPlayerSelect();renderHeartsPlayerSelect();updateBurracoSetup();populateTresetteSelects();}
+function refreshAllSelects(){renderVinciPlayerSelect();renderHeartsPlayerSelect();updateBurracoSetup();populateTresetteSelects();populateScoponeSelects();}
 const COLORS=['color-1','color-2','color-3','color-4','color-5','color-6','color-7'];
 function playerColor(i){return COLORS[i%COLORS.length];}
 
@@ -493,6 +544,7 @@ function openEditModal(game){
   else if(game==='burraco'){if(!burracoState||!burracoState.rounds.length){showAlert('burraco-alert','Nessuna mano da modificare.','warn');return;}names=burracoState.teams.map(t=>t.name);lastRound=[...burracoState.rounds[burracoState.rounds.length-1]];editContext={game,names,lastRound,type:'arr'};document.getElementById('edit-inputs-container').innerHTML=names.map((n,i)=>`<div class="form-group" style="margin-bottom:12px;"><label>${n} <span style="color:var(--text-dim);font-size:.75rem;font-weight:400;text-transform:none;">(attuale: ${lastRound[i]})</span></label><input type="number" id="edi-t${i}" placeholder="${lastRound[i]}"></div>`).join('');}
   else if(game==='tresette'){if(!tresetteState||!tresetteState.rounds.length){showAlert('tresette-alert','Nessuna mano da modificare.','warn');return;}names=tresetteState.teams.map(t=>t.name);lastRound=[...tresetteState.rounds[tresetteState.rounds.length-1]];editContext={game,names,lastRound,type:'arr'};document.getElementById('edit-inputs-container').innerHTML=names.map((n,i)=>`<div class="form-group" style="margin-bottom:12px;"><label>${n} <span style="color:var(--text-dim);font-size:.75rem;font-weight:400;text-transform:none;">(attuale: ${lastRound[i]})</span></label><input type="number" id="edi-t${i}" placeholder="${lastRound[i]}"></div>`).join('');}
   else if(game==='hearts'){if(!heartsState||!heartsState.rounds.length){showAlert('hearts-alert','Nessuna mano da modificare.','warn');return;}names=heartsState.players;lastRound={...heartsState.rounds[heartsState.rounds.length-1]};editContext={game,names,lastRound,type:'obj'};document.getElementById('edit-inputs-container').innerHTML=names.map(p=>`<div class="form-group" style="margin-bottom:12px;"><label>${p} <span style="color:var(--text-dim);font-size:.75rem;font-weight:400;text-transform:none;">(attuale: ${lastRound[p]})</span></label><input type="number" id="edi-${p.replace(/\s/g,'_')}" placeholder="${lastRound[p]}" max="26"></div>`).join('');}
+  else if(game==='scopone'){if(!scoponeState||!scoponeState.rounds.length){showAlert('scopone-alert','Nessuna mano da modificare.','warn');return;}names=scoponeState.teams.map(t=>t.name);lastRound=[...scoponeState.rounds[scoponeState.rounds.length-1]];editContext={game,names,lastRound,type:'arr'};document.getElementById('edit-inputs-container').innerHTML=names.map((n,i)=>`<div class="form-group" style="margin-bottom:12px;"><label>${n} <span style="color:var(--text-dim);font-size:.75rem;font-weight:400;text-transform:none;">(attuale: ${lastRound[i]})</span></label><input type="number" id="edi-t${i}" placeholder="${lastRound[i]}"></div>`).join('');}
   openModal('modal-edit');
 }
 function applyEdit(){
@@ -507,6 +559,7 @@ function applyEdit(){
     const nv=names.map((_,i)=>{const raw=document.getElementById(`edi-t${i}`).value;return raw===''?lastRound[i]:(parseInt(raw)||lastRound[i]);});
     if(game==='burraco'){const old=burracoState.rounds[burracoState.rounds.length-1];burracoState.teams.forEach((t,i)=>t.total+=nv[i]-old[i]);burracoState.rounds[burracoState.rounds.length-1]=[...nv];renderBurracoInputs();renderBurracoScoreboard();renderBurracoHistory();}
     else if(game==='tresette'){const old=tresetteState.rounds[tresetteState.rounds.length-1];tresetteState.teams.forEach((t,i)=>t.total+=nv[i]-old[i]);tresetteState.rounds[tresetteState.rounds.length-1]=[...nv];renderTresetteInputs();renderTresetteScoreboard();renderTresetteHistory();}
+    else if(game==='scopone'){const old=scoponeState.rounds[scoponeState.rounds.length-1];scoponeState.teams.forEach((t,i)=>t.total+=nv[i]-old[i]);scoponeState.rounds[scoponeState.rounds.length-1]=[...nv];renderScoponeInputs();renderScoponeScoreboard();renderScoponeHistory();}
   }
   closeModal('modal-edit');editContext=null;
 }
@@ -661,11 +714,32 @@ function renderHeartsScoreboard(){const sorted=[...heartsState.players].sort((a,
 function renderHeartsHistory(){document.getElementById('hearts-history').innerHTML=heartsState.rounds.map((r,i)=>`<div class="round-entry"><span class="round-num">#${i+1}</span>${r._moon?`<span class="pill pill-win" style="font-size:.72rem;">🌙 ${r._moon}</span>`:''}${heartsState.players.map(p=>`<span style="display:flex;gap:4px;align-items:center;font-size:.83rem;"><span style="color:var(--text-dim);font-weight:700">${p}:</span><span class="num" style="color:${r[p]>0?'var(--accent2)':'var(--text-dim)'}">${r[p]}</span></span>`).join('')}</div>`).reverse().join('');}
 
 // ============================================================
+// SCOPONE SCIENTIFICO
+// ============================================================
+let scoponeState=null;
+function populateScoponeSelects(){['sc-a1','sc-a2','sc-b1','sc-b2'].forEach(id=>{const el=document.getElementById(id);if(!el)return;el.innerHTML=DB.players.map(p=>`<option value="${p}">${p}</option>`).join('');});}
+function startScopone(){
+  const target=parseInt(document.getElementById('scopone-target').value);
+  const a1=document.getElementById('sc-a1').value,a2=document.getElementById('sc-a2').value,b1=document.getElementById('sc-b1').value,b2=document.getElementById('sc-b2').value;
+  if(new Set([a1,a2,b1,b2]).size<4){alert('Giocatori duplicati!');return;}
+  scoponeState={target,teams:[{name:a1+' & '+a2,players:[a1,a2],total:0},{name:b1+' & '+b2,players:[b1,b2],total:0}],rounds:[],active:true};
+  document.getElementById('scopone-setup-card').style.display='none';document.getElementById('scopone-game-over').style.display='none';document.getElementById('scopone-game').style.display='block';
+  document.getElementById('scopone-target-badge').textContent='Prima a '+target;renderScoponeInputs();renderScoponeScoreboard();
+}
+function renderScoponeInputs(){document.getElementById('scopone-inputs').innerHTML=scoponeState.teams.map((t,i)=>`<div class="form-group"><label>${t.name}</label><input type="number" id="sci-${i}" placeholder="Punti mano..."></div>`).join('');document.getElementById('scopone-round-num').textContent='#'+(scoponeState.rounds.length+1);}
+function addScoponeRound(){const scores=scoponeState.teams.map((_,i)=>parseInt(document.getElementById('sci-'+i).value));if(scores.some(s=>isNaN(s))){showAlert('scopone-alert','Inserisci i punteggi per entrambe le coppie!','info');return;}scoponeState.teams.forEach((t,i)=>t.total+=scores[i]);scoponeState.rounds.push([...scores]);renderScoponeInputs();renderScoponeScoreboard();renderScoponeHistory();if(scoponeState.teams.find(t=>t.total>=scoponeState.target))endScopone();}
+function endScopone(){scoponeState.active=false;const sorted=[...scoponeState.teams].sort((a,b)=>b.total-a.total),max=sorted[0].total,winners=sorted.filter(t=>t.total===max);scoponeState.teams.forEach(t=>{t.outcome=winners.length>1&&winners.includes(t)?'draw':t.total===max?'win':'lose';});document.getElementById('scopone-game').style.display='none';document.getElementById('scopone-game-over').style.display='block';document.getElementById('scopone-final-results').innerHTML=sorted.map(t=>{const pill=t.outcome==='win'?'pill-win':t.outcome==='draw'?'pill-draw':'pill-lose',lab=t.outcome==='win'?'VINCE':t.outcome==='draw'?'PAREGGIA':'PERDE';return '<div style="margin:6px 0;display:flex;align-items:center;gap:10px;justify-content:center;"><strong>'+t.name+'</strong><span class="num">'+t.total+'</span><span class="pill '+pill+'">'+lab+'</span></div>';}).join('');const outcomes={};scoponeState.teams.forEach(t=>t.players.forEach(p=>outcomes[p]=t.outcome));speakResult(outcomes);saveScoponeResults();saveActiveGame();}
+function saveScoponeResults(){DB.games.push({id:Date.now(),type:'scopone',date:new Date().toLocaleString('it-IT'),participants:scoponeState.teams.flatMap(t=>t.players),result:scoponeState.teams.flatMap(t=>t.players.map(p=>({player:p,outcome:t.outcome,score:t.total})))});saveData();showAlert('scopone-alert','Partita salvata!','success');}
+function resetScopone(){scoponeState=null;document.getElementById('scopone-setup-card').style.display='block';document.getElementById('scopone-game-over').style.display='none';document.getElementById('scopone-game').style.display='none';populateScoponeSelects();}
+function renderScoponeScoreboard(){const sorted=[...scoponeState.teams].sort((a,b)=>b.total-a.total);document.getElementById('scopone-scoreboard').innerHTML='<thead><tr><th>#</th><th>Coppia</th><th>Totale</th><th>Al target</th></tr></thead><tbody>'+sorted.map((t,i)=>{const over=t.total>=scoponeState.target,diff=scoponeState.target-t.total;return '<tr><td class="num" style="color:var(--text-dim)">'+(i+1)+'</td><td><strong>'+t.name+'</strong></td><td class="num" style="color:'+(over?'var(--win)':'var(--text)')+'">'+t.total+'</td><td>'+(over?'<span class="pill pill-win">✓</span>':'<span style="color:var(--text-dim)">-'+diff+'</span>')+'</td></tr>';}).join('')+'</tbody>';}
+function renderScoponeHistory(){document.getElementById('scopone-history').innerHTML=scoponeState.rounds.map((r,i)=>'<div class="round-entry"><span class="round-num">#'+(i+1)+'</span>'+scoponeState.teams.map((t,j)=>'<span style="display:flex;gap:4px;align-items:center;font-size:.83rem;"><span style="color:var(--text-dim);font-weight:700">'+t.name+':</span><span class="num">'+r[j]+'</span></span>').join('')+'</div>').reverse().join('');}
+
+// ============================================================
 // STATS
 // ============================================================
 let currentFilter='all';
 function filterStats(type){currentFilter=type;document.querySelectorAll('[id^=filter-]').forEach(b=>{b.style.borderColor='var(--border)';b.style.color='';});document.getElementById('filter-'+type).style.borderColor='var(--accent)';document.getElementById('filter-'+type).style.color='var(--accent)';renderStats(type);}
-function renderRecentGames(){const el=document.getElementById('recent-games-list'),recent=[...DB.games].reverse().slice(0,8);if(!recent.length){el.innerHTML='<p style="color:var(--text-dim);font-size:.9rem;padding:12px;">Nessuna partita registrata.</p>';return;}const icons={vinci:'🎯',burraco:'🃏',tresette:'♠',hearts:'♥'};const names={vinci:'Vinci & Perdi',burraco:'Burraco',tresette:'TreSette',hearts:'Hearts'};el.innerHTML=recent.map(g=>{const winners=(g.result||[]).filter(r=>r.outcome==='win').map(r=>r.player).join(', ');return `<div class="history-item"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;"><span>${icons[g.type]||'🎴'}</span><strong>${names[g.type]||g.type}</strong><span class="history-date">${g.date}</span>${winners?`<span class="pill pill-win" style="font-size:.7rem;">🏆 ${winners}</span>`:''}</div></div>`;}).join('');}
+function renderRecentGames(){const el=document.getElementById('recent-games-list'),recent=[...DB.games].reverse().slice(0,8);if(!recent.length){el.innerHTML='<p style="color:var(--text-dim);font-size:.9rem;padding:12px;">Nessuna partita registrata.</p>';return;}const icons={vinci:'🎯',burraco:'🃏',tresette:'♠',hearts:'♥',scopone:'♣'};const names={vinci:'Vinci & Perdi',burraco:'Burraco',tresette:'TreSette',hearts:'Hearts',scopone:'Scopone'};el.innerHTML=recent.map(g=>{const winners=(g.result||[]).filter(r=>r.outcome==='win').map(r=>r.player).join(', ');return `<div class="history-item"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;"><span>${icons[g.type]||'🎴'}</span><strong>${names[g.type]||g.type}</strong><span class="history-date">${g.date}</span>${winners?`<span class="pill pill-win" style="font-size:.7rem;">🏆 ${winners}</span>`:''}</div></div>`;}).join('');}
 function clearAllHistory(){DB.games=[];saveData();renderStats(currentFilter);}
 function showAlert(id,msg,type){const el=document.getElementById(id);el.className=`alert alert-${type} show`;el.textContent=msg;setTimeout(()=>el.classList.remove('show'),3500);}
 
@@ -679,6 +753,7 @@ function saveActiveGame(){
   if(burracoState)state.burraco=burracoState;
   if(tresetteState)state.tresette=tresetteState;
   if(heartsState)state.hearts=heartsState;
+  if(scoponeState)state.scopone=scoponeState;
   if(Object.keys(state).length)localStorage.setItem(ACTIVE_GAME_KEY,JSON.stringify(state));
   else localStorage.removeItem(ACTIVE_GAME_KEY);
 }
@@ -723,6 +798,15 @@ function restoreActiveGame(){
       renderHeartsInputs();renderHeartsScoreboard();renderHeartsHistory();
       restored.push('Hearts');
     }
+    if(state.scopone&&state.scopone.active){
+      scoponeState=state.scopone;
+      document.getElementById('scopone-setup-card').style.display='none';
+      document.getElementById('scopone-game-over').style.display='none';
+      document.getElementById('scopone-game').style.display='block';
+      document.getElementById('scopone-target-badge').textContent='Prima a '+scoponeState.target;
+      renderScoponeInputs();renderScoponeScoreboard();renderScoponeHistory();
+      restored.push('Scopone');
+    }
     if(restored.length){
       const banner=document.createElement('div');
       banner.style.cssText='position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#1a1826;border:1px solid var(--accent);color:var(--accent);padding:10px 18px;border-radius:10px;font-size:.85rem;font-weight:700;z-index:999;box-shadow:0 4px 20px rgba(0,0,0,.5);';
@@ -753,6 +837,20 @@ window.speechSynthesis.onvoiceschanged=()=>window.speechSynthesis.getVoices();
 function loadVoicePrefs(){}
 function populateVoiceSelect(){}
 
+function speakResult(outcomes){
+  if(!window.speechSynthesis)return;
+  const winners=Object.entries(outcomes).filter(([,v])=>v==='win').map(([k])=>k);
+  const draws=Object.entries(outcomes).filter(([,v])=>v==='draw').map(([k])=>k);
+  const losers=Object.entries(outcomes).filter(([,v])=>v==='lose').map(([k])=>k);
+  const parts=[];
+  if(winners.length===1)parts.push('Vince '+winners[0]);
+  else if(winners.length>1)parts.push('Vincono '+winners.join(' e '));
+  if(draws.length===1)parts.push('Pareggia '+draws[0]);
+  else if(draws.length>1)parts.push('Pareggiano '+draws.join(' e '));
+  if(losers.length===1)parts.push('Perde '+losers[0]);
+  else if(losers.length>1)parts.push('Perdono '+losers.join(' e '));
+  if(parts.length)setTimeout(()=>speak(parts.join('. ')),400);
+}
 function speakScores(game){
   if(!window.speechSynthesis){alert('Il tuo browser non supporta la sintesi vocale.');return;}
   window.speechSynthesis.cancel();
@@ -769,6 +867,9 @@ function speakScores(game){
   } else if(game==='hearts'&&heartsState){
     const sorted=[...heartsState.players].sort((a,b)=>heartsState.totals[a]-heartsState.totals[b]);
     text='Punteggi: '+sorted.map(p=>`${p} ${heartsState.totals[p]}`).join(', ');
+  } else if(game==='scopone'&&scoponeState){
+    const sorted=[...scoponeState.teams].sort((a,b)=>b.total-a.total);
+    text='Punteggi: '+sorted.map(t=>t.name+' '+t.total).join(', ');
   } else return;
   speak(text);
 }
@@ -851,8 +952,8 @@ function renderStats(type){
   const hist=document.getElementById('all-games-history');
   const fg=isAll?DB.games:DB.games.filter(g=>g.type===type);
   if(!fg.length){hist.innerHTML='<p style="color:var(--text-dim);padding:14px;font-size:.9rem;">Nessuna partita registrata.</p>';return;}
-  const icons={vinci:'🎯',burraco:'🃏',tresette:'♠',hearts:'♥'};
-  const names={vinci:'Vinci & Perdi',burraco:'Burraco',tresette:'TreSette',hearts:'Hearts'};
+  const icons={vinci:'🎯',burraco:'🃏',tresette:'♠',hearts:'♥',scopone:'♣'};
+  const names={vinci:'Vinci & Perdi',burraco:'Burraco',tresette:'TreSette',hearts:'Hearts',scopone:'Scopone'};
   hist.innerHTML=[...fg].reverse().map(g=>{
     const winners=(g.result||[]).filter(r=>r.outcome==='win').map(r=>r.player).join(', ');
     const gIdx=DB.games.findIndex(x=>x.id===g.id);
@@ -903,7 +1004,7 @@ function applyGameEdit(){
     const sv=document.getElementById(`ego-score-${i}`).value;
     r.score=sv===''?null:parseInt(sv);
   });
-  saveData();closeModal('modal-edit-game');editGameIdx=null;renderStats(currentFilter);renderRecentGames();
+  saveData();closeModal('modal-edit-game');editGameIdx=null;renderStats(currentFilter);
 }
 function deleteGame(idx){
   if(!confirm('Eliminare questa partita dallo storico?'))return;
@@ -953,6 +1054,7 @@ renderVinciPlayerSelect();
 renderHeartsPlayerSelect();
 updateBurracoSetup();
 populateTresetteSelects();
+populateScoponeSelects();
 renderRecentGames();
 initCloud();
 restoreActiveGame();
