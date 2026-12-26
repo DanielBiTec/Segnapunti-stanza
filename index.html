@@ -107,14 +107,14 @@
   .sparkline-wrap{margin-top:8px;}
   .sparkline-label{font-size:.7rem;color:var(--text-dim);margin-bottom:3px;}
   canvas.sparkline{display:block;width:100%;height:40px;}
-  .pbox{background:var(--surface2);border:1px solid var(--border);border-radius:12px;padding:10px;margin-bottom:10px;}
-  .pbox-row{display:flex;align-items:center;gap:8px;}
-  .pbox-row input{flex:1;min-width:0;}
   .name-hist{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;max-height:112px;overflow-y:auto;}
   .name-chip{font-family:'Nunito',sans-serif;background:var(--surface3);border:1px solid var(--border);color:var(--text);border-radius:20px;padding:6px 11px;font-size:.78rem;font-weight:700;cursor:pointer;}
+  .name-chip.on{border-color:var(--accent);color:var(--accent);background:rgba(232,197,71,.12);}
+  .name-row{display:flex;align-items:center;gap:8px;padding:9px 0;border-top:1px solid var(--surface3);}
+  .name-row>div{flex:1;min-width:0;font-weight:700;overflow-wrap:anywhere;}
+  .name-row .hint{display:block;font-weight:400;}
   .name-chip span{color:var(--text-dim);font-weight:400;font-size:.7rem;margin-left:5px;}
   .hint{font-size:.78rem;color:var(--text-dim);line-height:1.5;}
-  .stat-ex{font-size:.74rem;color:var(--text-dim);margin:-8px 0 12px;}
   .room-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin-bottom:18px;}
   .room-tile{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:12px 14px;}
   .room-tile .k{font-size:.68rem;color:var(--text-dim);font-weight:700;text-transform:uppercase;letter-spacing:.05em;}
@@ -146,6 +146,7 @@
   <button onclick="showPage('page-hearts')">♥ Hearts</button>
   <button onclick="showPage('page-scopone')">♣ Scopone</button>
   <button onclick="showPage('page-stats')">📊 Statistiche</button>
+  <button onclick="showPage('page-names')">📜 Storico nomi</button>
 </nav>
 
 <!-- HOME -->
@@ -417,15 +418,24 @@
   </div>
 </div>
 
+<!-- STORICO NOMI -->
+<div id="page-names" class="page">
+  <div class="section-title">📜 Storico nomi</div>
+  <div id="names-list"></div>
+  <div id="orphans-box"></div>
+  <div class="card">
+    <label>Di chi tenere lo storico</label>
+    <div class="name-hist" id="names-who" style="max-height:none;margin-bottom:18px;"></div>
+    <button class="btn btn-ghost btn-sm" id="btn-recover" onclick="recoverNames()">⏪ Recupera i nomi passati</button>
+    <p class="hint" id="recover-msg" style="margin-top:8px;">Li cerca nei salvataggi online precedenti. Basta farlo una volta.</p>
+  </div>
+</div>
+
 <!-- MODAL PLAYERS -->
 <div class="modal-overlay" id="modal-players">
   <div class="modal">
     <div class="modal-title">👥 Giocatori</div>
-    <p class="hint" style="margin-bottom:12px;">Sotto ogni giocatore trovi i nomi che ha già avuto. Toccane uno per rimetterlo nel riquadro, poi premi Salva.</p>
     <div id="players-list-modal"></div>
-    <div id="orphans-box"></div>
-    <button class="btn btn-ghost btn-sm" id="btn-recover" onclick="recoverNames()">⏪ Recupera i nomi passati</button>
-    <p class="hint" id="recover-msg" style="margin-top:8px;">Li cerca nei salvataggi online precedenti. Basta farlo una volta.</p>
     <div class="divider"></div>
     <label>Aggiungi giocatore</label>
     <div style="display:flex;gap:8px;margin-top:6px;">
@@ -543,7 +553,7 @@ async function pullFromCloud(){
       DB=remote;
       if(missing.length){missing.forEach(g=>DB.games.push(canonGame(g)));DB.games.sort((x,y)=>x.id-y.id);}
       else setPending([]);
-      saveLocal(DB);setStatus('ok');renderRecentGames();refreshAllSelects();
+      saveLocal(DB);setStatus('ok');renderRecentGames();refreshAllSelects();renderNames();
       if(document.getElementById('page-stats').classList.contains('active'))renderStats(currentFilter);
       if(missing.length)saveData();
     }
@@ -570,10 +580,11 @@ function showPage(id){
   document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
   document.querySelectorAll('nav button').forEach(b=>b.classList.remove('active'));
   document.getElementById(id).classList.add('active');
-  const map={home:0,'page-vinci':1,'page-burraco':2,'page-tresette':3,'page-hearts':4,'page-scopone':5,'page-stats':6};
+  const map={home:0,'page-vinci':1,'page-burraco':2,'page-tresette':3,'page-hearts':4,'page-scopone':5,'page-stats':6,'page-names':7};
   if(map[id]!==undefined)document.querySelectorAll('nav button')[map[id]].classList.add('active');
   if(id==='page-stats'){currentFilter='all';filterStats('all');}
   if(id==='home')renderRecentGames();
+  if(id==='page-names')renderNames();
 }
 function openModal(id){document.getElementById(id).classList.add('open');if(id==='modal-players')renderPlayersModal();}
 function closeModal(id){document.getElementById(id).classList.remove('open');}
@@ -617,29 +628,50 @@ function renameInActive(o,n){
   });
 }
 function renderPlayersModal(){
-  document.getElementById('players-list-modal').innerHTML=DB.players.map((p,i)=>{
-    const h=[...nameHist(p)].reverse();
-    return `<div class="pbox"><div class="pbox-row"><input type="text" value="${esc(p)}" id="pe-${i}" maxlength="20" aria-label="Nome giocatore"><button class="btn btn-ghost btn-sm" onclick="renamePlayer(${i})">✏ Salva</button>${DB.players.length>2?`<button class="btn btn-danger btn-sm" onclick="removePlayer(${i})" aria-label="Rimuovi">✕</button>`:''}</div>${h.length?`<div class="name-hist">${h.map((x,j)=>`<button class="name-chip" onclick="pickPastName(${i},${h.length-1-j})">↩ ${esc(x.name)}${x.to?`<span>fino al ${shortDate(x.to)}</span>`:''}</button>`).join('')}</div>`:''}</div>`;
-  }).join('');
-  renderOrphans();
+  document.getElementById('players-list-modal').innerHTML=DB.players.map((p,i)=>`<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;"><input type="text" value="${esc(p)}" id="pe-${i}" style="flex:1;min-width:0;" maxlength="20" aria-label="Nome giocatore"><button class="btn btn-ghost btn-sm" onclick="renamePlayer(${i})">✏ Salva</button>${DB.players.length>2?`<button class="btn btn-danger btn-sm" onclick="removePlayer(${i})" aria-label="Rimuovi">✕</button>`:''}</div>`).join('');
 }
-function pickPastName(i,j){const h=nameHist(DB.players[i])[j];if(!h)return;const el=document.getElementById('pe-'+i);el.value=h.name;el.style.borderColor='var(--accent)';}
-// nomi presenti nelle partite ma non tra i giocatori: finché non si collegano non contano nelle statistiche
-function orphanNames(){const c={};DB.games.forEach(g=>(g.result||[]).forEach(r=>{if(!DB.players.includes(r.player))c[r.player]=(c[r.player]||0)+1;}));return Object.entries(c).sort((a,b)=>b[1]-a[1]);}
-function renderOrphans(){
-  const o=orphanNames();
-  document.getElementById('orphans-box').innerHTML=o.length?`<div class="pbox" style="border-color:var(--accent);"><p class="hint" style="margin-bottom:8px;"><strong style="color:var(--accent)">Nomi non collegati.</strong> Compaiono nello storico ma non corrispondono a nessun giocatore, quindi le loro partite non contano nelle statistiche. Di chi sono?</p>${o.map(([n,c],i)=>`<div class="pbox-row" style="margin-bottom:8px;"><span style="flex:1;min-width:0;font-weight:700;font-size:.86rem;overflow-wrap:anywhere;">${esc(n)} <span class="hint">(${c} partit${c===1?'a':'e'})</span></span><select id="orph-${i}" style="flex:1;min-width:0;"><option value="">scegli…</option>${DB.players.map(p=>`<option value="${esc(p)}">${esc(p)}</option>`).join('')}</select><button class="btn btn-ghost btn-sm" onclick="linkOrphan(${i})">Collega</button></div>`).join('')}</div>`:'';
+// Nomi tolti: le partite restano valide per gli altri, ma il nome non si mostra più
+function isHidden(n){return (DB.hiddenNames||[]).includes(n);}
+function shown(g){return (g.result||[]).filter(r=>!isHidden(r.player));}
+// Di chi si mostra lo storico: finché non si sceglie, Addonio e Pino/Pinello (riconosciuti anche dai nomi passati)
+function histFor(){return DB.histFor||DB.players.filter(p=>[p,...nameHist(p).map(h=>h.name)].some(n=>/^(addon|pin)/i.test(n)));}
+function toggleHist(i){const p=DB.players[i],l=histFor();DB.histFor=l.includes(p)?l.filter(x=>x!==p):[...l,p];saveData();renderNames();}
+// nomi presenti nelle partite ma non tra i giocatori
+function orphanNames(){const c={};DB.games.forEach(g=>shown(g).forEach(r=>{if(!DB.players.includes(r.player))c[r.player]=(c[r.player]||0)+1;}));return Object.entries(c).sort((a,b)=>b[1]-a[1]);}
+let namesKey='';
+function renderNames(){
+  const who=histFor(),o=orphanNames();
+  const key=JSON.stringify([DB.players,DB.nameHistory,who,o]);
+  if(key===namesKey)return; // niente di nuovo: non azzerare le scelte in corso
+  namesKey=key;
+  document.getElementById('names-list').innerHTML=DB.players.map((p,i)=>{
+    if(!who.includes(p))return'';
+    const h=nameHist(p);
+    return `<div class="card"><div class="card-title" style="margin-bottom:10px;">${esc(p)} <span class="badge">nome attuale</span></div>${h.length?h.map((x,j)=>`<div class="name-row"><div>${esc(x.name)}${x.to?`<span class="hint">fino al ${shortDate(x.to)}</span>`:''}</div><button class="btn btn-ghost btn-sm" onclick="reuseName(${i},${j})">↩ Rimetti</button><button class="btn btn-ghost btn-sm" onclick="dropPastName(${i},${j})" aria-label="Togli dallo storico">✕</button></div>`).reverse().join(''):'<p class="hint">Ancora nessun nome passato.</p>'}</div>`;
+  }).join('')||'<div class="card"><p class="hint">Scegli qui sotto di chi tenere lo storico.</p></div>';
+  document.getElementById('names-who').innerHTML=DB.players.map((p,i)=>`<button class="name-chip${who.includes(p)?' on':''}" aria-pressed="${who.includes(p)}" onclick="toggleHist(${i})">${esc(p)}</button>`).join('');
+  document.getElementById('orphans-box').innerHTML=o.length?`<div class="card"><div class="card-title" style="margin-bottom:8px;">Nomi non collegati</div><p class="hint" style="margin-bottom:8px;">Sono nelle partite ma non tra i giocatori. <strong>Collega</strong> passa le partite a un giocatore. <strong>Togli</strong> fa sparire il nome; le partite restano valide per gli altri.</p>${o.map(([n,c],i)=>`<div class="name-row" style="flex-wrap:wrap;"><div style="flex-basis:100%;">${esc(n)} <span class="hint" style="display:inline;">(${c} partit${c===1?'a':'e'})</span></div><select id="orph-${i}" aria-label="Collega a" style="flex:1;min-width:0;"><option value="">scegli…</option>${DB.players.map(p=>`<option value="${esc(p)}">${esc(p)}</option>`).join('')}</select><button class="btn btn-ghost btn-sm" onclick="linkOrphan(${i})">Collega</button><button class="btn btn-danger btn-sm" onclick="hideOrphan(${i})">Togli</button></div>`).join('')}</div>`:'';
+}
+function reuseName(i,j){const h=nameHist(DB.players[i])[j];if(h&&confirm(`${DB.players[i]} torna a chiamarsi ${h.name}?`))doRename(i,h.name);}
+function dropPastName(i,j){
+  const p=DB.players[i],h=nameHist(p)[j];if(!h||!confirm(`Togliere ${h.name} dallo storico di ${p}?`))return;
+  DB.nameHistory[p]=nameHist(p).filter((x,k)=>k!==j);saveData();renderNames();
 }
 function linkOrphan(i){
-  const o=orphanNames()[i],to=document.getElementById('orph-'+i).value;if(!o||!to)return;
+  const o=orphanNames()[i],to=document.getElementById('orph-'+i).value;if(!o)return;
+  if(!to){alert('Scegli prima il giocatore a cui collegarlo.');return;}
   const n=o[0],gs=DB.games.filter(g=>(g.result||[]).some(r=>r.player===n));
   if(gs.some(g=>g.result.some(r=>r.player===to))){alert(`${n} e ${to} hanno giocato nella stessa partita: non possono essere la stessa persona.`);return;}
-  if(!confirm(`Le ${gs.length} partite di ${n} passano a ${to}. Confermi?`))return;
+  if(!confirm(`Le partite di ${n} (${gs.length}) passano a ${to}. Confermi?`))return;
   renameInGames(n,to);DB.nameHistory=DB.nameHistory||{};
   DB.nameHistory[to]=addPastName(nameHist(to),n,Math.max(...gs.map(g=>g.id)));
   afterNames();
 }
-function afterNames(){saveData();renderPlayersModal();refreshAllSelects();renderRecentGames();if(document.getElementById('page-stats').classList.contains('active'))renderStats(currentFilter);}
+function hideOrphan(i){
+  const o=orphanNames()[i];if(!o||!confirm(`Togliere ${o[0]}? Il nome non comparirà più.`))return;
+  DB.hiddenNames=[...(DB.hiddenNames||[]),o[0]];afterNames();
+}
+function afterNames(){saveData();renderPlayersModal();renderNames();refreshAllSelects();renderRecentGames();if(document.getElementById('page-stats').classList.contains('active'))renderStats(currentFilter);}
 // Ricostruisce i cambi di nome confrontando tutti i salvataggi passati del Gist
 async function recoverNames(){
   const btn=document.getElementById('btn-recover'),msg=document.getElementById('recover-msg'),token=getToken();
@@ -661,26 +693,30 @@ async function recoverNames(){
       prev=l;
     });
     DB.nameHistory=DB.nameHistory||{};let found=0;
-    DB.players.forEach(p=>{let cur=nameHist(p);(hist[p]||[]).forEach(h=>{if(h.name!==p&&!cur.some(x=>x.name===h.name)){cur=addPastName(cur,h.name,h.to);found++;}});if(cur.length)DB.nameHistory[p]=cur;});
+    DB.players.forEach(p=>{let cur=nameHist(p);(hist[p]||[]).forEach(h=>{if(h.name!==p&&!isHidden(h.name)&&!cur.some(x=>x.name===h.name)){cur=addPastName(cur,h.name,h.to);found++;}});if(cur.length)DB.nameHistory[p]=cur;});
     if(found)afterNames();
     msg.textContent=(found?`Fatto: ${found} nom${found===1?'e recuperato':'i recuperati'}.`:'Non ho trovato altri nomi passati.')+(failed?` ${failed} salvataggi non letti: riprova più tardi.`:'');
   }catch(e){console.warn(e);msg.textContent='Non riesco a leggere i salvataggi passati ('+e.message+'). Riprova più tardi.';}
   btn.disabled=false;
 }
 function renamePlayer(i){
-  const v=cleanName(document.getElementById('pe-'+i).value),old=DB.players[i];
-  if(!v||v===old)return;
-  if(DB.players.includes(v)){alert('C\'è già un giocatore con questo nome.');return;}
   const typed=DB.players.map((p,k)=>{const x=document.getElementById('pe-'+k);return k!==i&&x&&x.value!==p?x.value:null;}); // nomi scritti ma non ancora salvati
+  if(doRename(i,cleanName(document.getElementById('pe-'+i).value)))typed.forEach((t,k)=>{if(t!==null)document.getElementById('pe-'+k).value=t;});
+}
+function doRename(i,v){
+  const old=DB.players[i];
+  if(!v||v===old)return false;
+  if(DB.players.includes(v)){alert('C\'è già un giocatore con questo nome.');return false;}
   DB.nameHistory=DB.nameHistory||{};
   const h=addPastName(nameHist(old).filter(x=>x.name!==v),old,Date.now());
   delete DB.nameHistory[old];DB.nameHistory[v]=h;
-  DB.players[i]=v;renameInGames(old,v);renameInActive(old,v);
-  afterNames();
-  typed.forEach((t,k)=>{if(t!==null)document.getElementById('pe-'+k).value=t;});
+  if(DB.histFor)DB.histFor=DB.histFor.map(p=>p===old?v:p);
+  unhide(v);DB.players[i]=v;renameInGames(old,v);renameInActive(old,v);
+  afterNames();return true;
 }
+function unhide(n){if(isHidden(n))DB.hiddenNames=DB.hiddenNames.filter(x=>x!==n);}
 function removePlayer(i){if(!confirm(`Rimuovere ${DB.players[i]}?`))return;DB.players.splice(i,1);saveData();renderPlayersModal();}
-function addPlayer(){const v=cleanName(document.getElementById('new-player-input').value);if(!v||DB.players.includes(v)){alert('Nome non valido o già presente.');return;}DB.players.push(v);saveData();document.getElementById('new-player-input').value='';renderPlayersModal();}
+function addPlayer(){const v=cleanName(document.getElementById('new-player-input').value);if(!v||DB.players.includes(v)){alert('Nome non valido o già presente.');return;}unhide(v);DB.players.push(v);saveData();document.getElementById('new-player-input').value='';renderPlayersModal();}
 function refreshAllSelects(){
   // la sincronizzazione ridisegna i riquadri: conserva le scelte già fatte
   const sels={};document.querySelectorAll('select[id^="b-"],select[id^="ts-"],select[id^="sc-"]').forEach(e=>sels[e.id]=canonName(e.value));
@@ -930,7 +966,7 @@ function renderScoponeHistory(){document.getElementById('scopone-history').inner
 // ============================================================
 let currentFilter='all',currentPeriod='all';
 function filterStats(type){currentFilter=type;document.querySelectorAll('[id^=filter-]').forEach(b=>{b.style.borderColor='var(--border)';b.style.color='';});document.getElementById('filter-'+type).style.borderColor='var(--accent)';document.getElementById('filter-'+type).style.color='var(--accent)';renderStats(type);}
-function renderRecentGames(){const el=document.getElementById('recent-games-list'),recent=[...DB.games].reverse().slice(0,8);if(!recent.length){el.innerHTML='<p style="color:var(--text-dim);font-size:.9rem;padding:12px;">Nessuna partita registrata.</p>';return;}const icons={vinci:'🎯',burraco:'🃏',tresette:'♠',hearts:'♥',scopone:'♣'};const names={vinci:'Vinci & Perdi',burraco:'Burraco',tresette:'TreSette',hearts:'Hearts',scopone:'Scopone'};el.innerHTML=recent.map(g=>{const winners=(g.result||[]).filter(r=>r.outcome==='win').map(r=>r.player).join(', ');return `<div class="history-item"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;"><span>${icons[g.type]||'🎴'}</span><strong>${names[g.type]||g.type}</strong><span class="history-date">${g.date}</span>${winners?`<span class="pill pill-win" style="font-size:.7rem;">🏆 ${winners}</span>`:''}</div></div>`;}).join('');}
+function renderRecentGames(){const el=document.getElementById('recent-games-list'),recent=[...DB.games].reverse().slice(0,8);if(!recent.length){el.innerHTML='<p style="color:var(--text-dim);font-size:.9rem;padding:12px;">Nessuna partita registrata.</p>';return;}const icons={vinci:'🎯',burraco:'🃏',tresette:'♠',hearts:'♥',scopone:'♣'};const names={vinci:'Vinci & Perdi',burraco:'Burraco',tresette:'TreSette',hearts:'Hearts',scopone:'Scopone'};el.innerHTML=recent.map(g=>{const winners=shown(g).filter(r=>r.outcome==='win').map(r=>r.player).join(', ');return `<div class="history-item"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;"><span>${icons[g.type]||'🎴'}</span><strong>${names[g.type]||g.type}</strong><span class="history-date">${g.date}</span>${winners?`<span class="pill pill-win" style="font-size:.7rem;">🏆 ${winners}</span>`:''}</div></div>`;}).join('');}
 function clearAllHistory(){DB.games=[];saveData();renderStats(currentFilter);}
 function showAlert(id,msg,type){const el=document.getElementById(id);el.className=`alert alert-${type} show`;el.textContent=msg;setTimeout(()=>el.classList.remove('show'),3500);}
 
@@ -1123,7 +1159,7 @@ function renderRoomStats(type,games){
     if(prs.length)tile('🤝 Coppia più forte',prs[0].k,`${vt(prs[0].w)} su ${prs[0].n}`);
     if(prs.length>1){const w=prs[prs.length-1];tile('🥴 Coppia peggiore',w.k,`${vt(w.w)} su ${w.n}`);}
     if(type!=='all'){
-      const low=LOW_WINS.includes(type),rs=games.flatMap(g=>g.result.filter(r=>r.score!=null).map(r=>({...r,id:g.id}))).sort((a,b)=>low?a.score-b.score:b.score-a.score);
+      const low=LOW_WINS.includes(type),rs=games.flatMap(g=>shown(g).filter(r=>r.score!=null).map(r=>({...r,id:g.id}))).sort((a,b)=>low?a.score-b.score:b.score-a.score);
       if(rs.length){const t=rs.filter(r=>r.score===rs[0].score&&r.id===rs[0].id);tile('🏅 Punteggio record',t.map(r=>r.player).join(' & '),`${rs[0].score} punti, ${shortDate(rs[0].id)}`);}
     }
   }
@@ -1178,11 +1214,11 @@ function renderStats(type){
     const beatenBy={},beats={};
     games.forEach(g=>{
       const rs=g.result||[],me=rs.find(r=>r.player===p);if(!me)return;
-      if(me.outcome==='lose')rs.forEach(r=>{if(r.outcome==='win')beatenBy[r.player]=(beatenBy[r.player]||0)+1;});
-      if(me.outcome==='win')rs.forEach(r=>{if(r.outcome==='lose')beats[r.player]=(beats[r.player]||0)+1;});
+      if(me.outcome==='lose')rs.forEach(r=>{if(r.outcome==='win'&&!isHidden(r.player))beatenBy[r.player]=(beatenBy[r.player]||0)+1;});
+      if(me.outcome==='win')rs.forEach(r=>{if(r.outcome==='lose'&&!isHidden(r.player))beats[r.player]=(beats[r.player]||0)+1;});
     });
     s.nemesis=countTop(beatenBy);s.prey=countTop(beats);
-    const mates=pairTable(games).filter(x=>x.players.includes(p)&&x.n>=2&&x.w>0);
+    const mates=pairTable(games).filter(x=>x.players.includes(p)&&!x.players.some(isHidden)&&x.n>=2&&x.w>0);
     s.mate=mates.length?{name:mates[0].players.find(x=>x!==p),w:mates[0].w,n:mates[0].n}:null;
     if(isAll){
       const by={};games.forEach(g=>{const r=(g.result||[]).find(x=>x.player===p);if(!r)return;const k=by[g.type]=by[g.type]||{t:g.type,n:0,w:0,d:0};k.n++;if(r.outcome==='win')k.w++;k.d+=(r.outcome==='win'?1:0)-g.result.filter(x=>x.outcome==='win').length/g.result.length;});
@@ -1201,7 +1237,6 @@ function renderStats(type){
     const streakText=s.streak>1?`<div>🔥 <strong>${s.streak}</strong> vittorie di fila</div>`:s.streak<-1?`<div>💀 <strong>${Math.abs(s.streak)}</strong> sconfitte di fila</div>`:'';
     return `<div class="stat-card ${playerColor(i)}">
       <div class="stat-name">${esc(p)}</div>
-      ${nameHist(p).length?`<div class="stat-ex">ex ${nameHist(p).slice(-3).reverse().map(h=>esc(h.name)).join(', ')}${nameHist(p).length>3?` e altri ${nameHist(p).length-3}`:''}</div>`:''}
       <div class="stat-numbers">
         <div class="stat-num wins"><span class="n">${s.wins}</span><span class="l">Vittorie</span></div>
         <div class="stat-num losses"><span class="n">${s.losses}</span><span class="l">Sconfitte</span></div>
@@ -1229,7 +1264,7 @@ function renderStats(type){
   const icons={vinci:'🎯',burraco:'🃏',tresette:'♠',hearts:'♥',scopone:'♣'};
   const names={vinci:'Vinci & Perdi',burraco:'Burraco',tresette:'TreSette',hearts:'Hearts',scopone:'Scopone'};
   hist.innerHTML=[...fg].reverse().map(g=>{
-    const winners=(g.result||[]).filter(r=>r.outcome==='win').map(r=>r.player).join(', ');
+    const winners=shown(g).filter(r=>r.outcome==='win').map(r=>r.player).join(', ');
     const gIdx=DB.games.findIndex(x=>x.id===g.id);
     return `<div class="history-item">
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -1242,7 +1277,7 @@ function renderStats(type){
         </span>
       </div>
       <div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;">
-        ${(g.result||[]).map(r=>`<span class="chip"><span style="width:7px;height:7px;border-radius:50%;background:${r.outcome==='win'?'var(--win)':r.outcome==='draw'?'var(--draw)':'var(--lose)'};display:inline-block;"></span>${r.player} <span style="font-family:'DM Mono',monospace;font-size:.78rem;color:var(--text-dim)">${r.score}</span></span>`).join('')}
+        ${shown(g).map(r=>`<span class="chip"><span style="width:7px;height:7px;border-radius:50%;background:${r.outcome==='win'?'var(--win)':r.outcome==='draw'?'var(--draw)':'var(--lose)'};display:inline-block;"></span>${r.player} <span style="font-family:'DM Mono',monospace;font-size:.78rem;color:var(--text-dim)">${r.score}</span></span>`).join('')}
       </div>
     </div>`;
   }).join('');
@@ -1259,7 +1294,7 @@ function openGameEditModal(idx){
   document.getElementById('edit-game-container').innerHTML=`
     <p style="font-size:.82rem;color:var(--text-dim);margin-bottom:14px;">${names[g.type]||g.type} — ${g.date}</p>
     ${(g.result||[]).map((r,i)=>`
-      <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
+      <div style="display:${isHidden(r.player)?'none':'flex'};align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
         <span style="min-width:80px;font-weight:700;">${r.player}</span>
         <select id="ego-outcome-${i}" style="flex:1;min-width:100px;">
           <option value="win"${r.outcome==='win'?' selected':''}>Vince</option>
